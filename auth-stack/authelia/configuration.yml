@@ -1,0 +1,84 @@
+---
+# Authelia configuration for testing lldap + OIDC
+# Secrets are injected via environment variables in docker-compose.yml
+
+theme: 'dark'
+
+server:
+  address: 'tcp://0.0.0.0:9091'
+
+log:
+  level: 'info'
+
+# Totp for 2FA (optional during testing — you can disable enforcement in access_control)
+totp:
+  issuer: 'example.com'
+
+# ── Authentication backend: lldap ─────────────────────────────────────────────
+authentication_backend:
+  refresh_interval: '1m'
+  password_reset:
+    disable: false
+  ldap:
+    implementation: 'lldap'
+    address: 'ldap://lldap:3890'
+    base_dn: 'DC=example,DC=com'
+    # Service account — create this user in lldap first
+    # Give it the lldap_strict_readonly group
+    user: 'UID=authelia_svc,OU=people,DC=example,DC=com'
+    # Password is injected via AUTHELIA_AUTHENTICATION_BACKEND_LDAP_PASSWORD env var
+    password: ''
+
+# ── Session ───────────────────────────────────────────────────────────────────
+session:
+  name: 'authelia_session'
+  # secret injected via env var AUTHELIA_SESSION_SECRET
+  expiration: '1h'
+  inactivity: '5m'
+  remember_me: '1d'
+  cookies:
+    - name: 'authelia_session'
+      domain: 'example.com'   # change to your domain
+      authelia_url: 'http://localhost:9091'
+  redis:
+    host: 'redis'
+    port: 6379
+
+# ── Storage: SQLite (fine for testing, use postgres in prod) ──────────────────
+storage:
+  # encryption_key injected via AUTHELIA_STORAGE_ENCRYPTION_KEY env var
+  local:
+    path: '/config/db.sqlite3'
+
+# ── Notifications: write to file (no SMTP needed for testing) ─────────────────
+notifier:
+  filesystem:
+    filename: '/config/notification.txt'
+
+# ── Access control ────────────────────────────────────────────────────────────
+# 'bypass' everything by default so you can test without 2FA friction
+# tighten this up when you're done testing
+access_control:
+  default_policy: 'one_factor'
+  rules:
+    - domain: '*.example.com'
+      policy: 'one_factor'
+
+# ── Identity providers (OIDC) ─────────────────────────────────────────────────
+# Uncomment and configure this block to test OIDC clients
+# identity_providers:
+#   oidc:
+#     # jwt_secret injected via AUTHELIA_JWT_SECRET env var
+#     clients:
+#       - client_id: 'test_client'
+#         client_name: 'Test App'
+#         client_secret: '$pbkdf2-sha512$...'   # generate with: authelia crypto hash generate pbkdf2 --variant sha512
+#         public: false
+#         authorization_policy: 'one_factor'
+#         redirect_uris:
+#           - 'https://yourapp.example.com/callback'
+#         scopes:
+#           - 'openid'
+#           - 'profile'
+#           - 'email'
+#           - 'groups'

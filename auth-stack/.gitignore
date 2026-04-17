@@ -1,0 +1,9 @@
+# Don't commit real secrets
+.env
+
+# Authelia generates these at runtime
+authelia/db.sqlite3
+authelia/notification.txt
+
+# lldap runtime data
+lldap_data/

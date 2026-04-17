@@ -1,0 +1,82 @@
+services:
+
+  # ── LDAP ──────────────────────────────────────────────────────────────────
+  lldap:
+    image: lldap/lldap:latest-alpine
+    container_name: lldap
+    restart: unless-stopped
+    ports:
+      - "3890:3890"     # LDAP
+      - "17170:17170"   # Web UI
+    volumes:
+      - lldap_data:/data
+    environment:
+      - LLDAP_JWT_SECRET=${LLDAP_JWT_SECRET}
+      - LLDAP_LDAP_USER_PASS=${LLDAP_LDAP_USER_PASS}
+      - LLDAP_LDAP_BASE_DN=${LLDAP_BASE_DN}
+      - LLDAP_HTTP_URL=http://localhost:17170
+    networks:
+      - auth_net
+
+  # ── Authelia session storage ───────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: authelia_redis
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    networks:
+      - auth_net
+
+  # ── Authelia ───────────────────────────────────────────────────────────────
+  authelia:
+    image: authelia/authelia:latest
+    container_name: authelia
+    restart: unless-stopped
+    depends_on:
+      - lldap
+      - redis
+    ports:
+      - "9091:9091"
+    volumes:
+      - ./authelia:/config
+    environment:
+      - AUTHELIA_JWT_SECRET=${AUTHELIA_JWT_SECRET}
+      - AUTHELIA_SESSION_SECRET=${AUTHELIA_SESSION_SECRET}
+      - AUTHELIA_STORAGE_ENCRYPTION_KEY=${AUTHELIA_STORAGE_ENCRYPTION_KEY}
+      - AUTHELIA_AUTHENTICATION_BACKEND_LDAP_PASSWORD=${AUTHELIA_LDAP_PASSWORD}
+    networks:
+      - auth_net
+
+  # ── FreeRADIUS ────────────────────────────────────────────────────────────
+  freeradius:
+    image: freeradius/freeradius-server:latest
+    container_name: freeradius
+    restart: unless-stopped
+    depends_on:
+      - lldap
+    ports:
+      - "1812:1812/udp"   # Authentication
+      - "1813:1813/udp"   # Accounting
+    volumes:
+      - ./freeradius/clients.conf:/etc/freeradius/3.0/clients.conf:ro
+      - ./freeradius/ldap.conf:/etc/freeradius/3.0/mods-available/ldap:ro
+      - ./freeradius/radiusd.conf:/etc/freeradius/3.0/radiusd.conf:ro
+      - ./freeradius/default:/etc/freeradius/3.0/sites-enabled/default:ro
+    networks:
+      - auth_net
+    # Enable ldap mod symlink then start in debug mode (-X)
+    # Remove -X for prod — it's very verbose but great for testing
+    entrypoint: >
+      sh -c "
+        ln -sf /etc/freeradius/3.0/mods-available/ldap /etc/freeradius/3.0/mods-enabled/ldap &&
+        freeradius -X
+      "
+
+volumes:
+  lldap_data:
+  redis_data:
+
+networks:
+  auth_net:
+    driver: bridge

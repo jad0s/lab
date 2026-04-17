@@ -1,0 +1,69 @@
+server default {
+
+    listen {
+        type = auth
+        ipaddr = *
+        port = 1812
+    }
+
+    listen {
+        type = acct
+        ipaddr = *
+        port = 1813
+    }
+
+    # ── Authentication ────────────────────────────────────────────────────────
+    authorize {
+        filter_username
+        preprocess
+
+        # Pull LDAP attributes for the user
+        ldap
+        if (ok || updated) {
+            # LDAP found the user — now check their password
+            update control {
+                Auth-Type := ldap
+            }
+        }
+
+        expiration
+        logintime
+    }
+
+    authenticate {
+        Auth-Type ldap {
+            ldap
+        }
+    }
+
+    # ── Accounting (basic) ────────────────────────────────────────────────────
+    preacct {
+        preprocess
+        acct_unique
+        suffix
+        files
+    }
+
+    accounting {
+        detail
+        unix
+        exec
+        attr_filter.accounting_response
+    }
+
+    session {}
+
+    post-auth {
+        update {
+            &reply: += &session-state:
+        }
+        exec
+        remove_reply_message_if_eap
+        Post-Auth-Type REJECT {
+            attr_filter.access_reject
+            update outer.session-state {
+                &Module-Failure-Message := &request:Module-Failure-Message
+            }
+        }
+    }
+}
